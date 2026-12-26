@@ -1,13 +1,14 @@
 [package]
 name = "quilt-cycle"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 authors = ["SuperInstance"]
-description = "Garbage collector where the 5 Quilt opcodes ARE the GC boundary — BIND allocates, LINK defines reachability, EFFECT inverse on collect, VIEW is the read barrier, TICK triggers collection"
+description = "Garbage collector where the 5 Quilt opcodes ARE the GC boundary — BIND allocates, LINK defines reachability, EFFECT inverse logged on collect, VIEW is the read barrier, TICK triggers collection"
 license = "MIT"
 repository = "https://github.com/SuperInstance/quilt-cycle"
 documentation = "https://docs.rs/quilt-cycle"
 readme = "README.md"
+exclude = [".github/"]
 keywords = ["quilt", "gc", "garbage-collection", "cell-graph", "polyformalism"]
 categories = ["memory-management", "data-structures"]
 

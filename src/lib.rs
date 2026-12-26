@@ -9,7 +9,7 @@
 //! |--------|---------|
 //! | BIND   | Allocates a cell |
 //! | LINK   | Updates the reachability graph |
-//! | EFFECT | Runs its inverse on collect |
+//! | EFFECT | Logs the name of its inverse on collect |
 //! | VIEW   | Is a read barrier |
 //! | TICK   | Triggers the collector |
 //!
@@ -100,12 +100,19 @@ impl Gc {
     }
 
     /// BIND: allocate a cell. If `root` is true, the cell is always reachable.
+    ///
+    /// Binding a name that already exists sets its value and keeps its links,
+    /// inverse, view history and root mark.
     pub fn bind(&mut self, name: &str, value: Option<&str>, root: bool) -> &mut Cell {
-        self.cells.insert(name.to_string(), Cell::new(name, value));
         if root {
             self.roots.insert(name.to_string());
         }
-        self.cells.get_mut(name).unwrap()
+        let cell = self
+            .cells
+            .entry(name.to_string())
+            .or_insert_with(|| Cell::new(name, None));
+        cell.value = value.map(str::to_string);
+        cell
     }
 
     /// LINK: connect two cells. Creates empty cells for missing endpoints.
@@ -125,9 +132,9 @@ impl Gc {
             .insert(a.to_string());
     }
 
-    /// EFFECT: register a named inverse on a cell. The inverse is recorded
-    /// (by name) and "run" during collection — in this minimal GC the inverse
-    /// is a label, not a closure. The name is logged when the cell is collected.
+    /// EFFECT: register a named inverse on a cell. The inverse is a label, not
+    /// a closure: no code runs. The name is logged in `inverses_run` when the
+    /// cell is collected.
     pub fn effect(&mut self, target: &str, inverse_name: &str) {
         if !self.cells.contains_key(target) {
             self.bind(target, None, false);
@@ -136,7 +143,9 @@ impl Gc {
     }
 
     /// VIEW: the read barrier. Returns the cell's value and records the view.
-    /// A viewed cell is considered "in use" and kept alive during collection.
+    /// A viewed cell counts as "in use": it and everything it links to survive
+    /// collection for as long as its `view_history` is not empty. Clear that
+    /// field to release it.
     pub fn view(&mut self, target: &str, viewer: &str) -> Option<&str> {
         let cell = self.cells.get_mut(target)?;
         cell.view_history.push(viewer.to_string());
@@ -177,28 +186,35 @@ impl Gc {
     ///
     /// A cell is reachable if:
     /// 1. It is a root, OR
-    /// 2. It is transitively reachable from a root via LINK, OR
-    /// 3. It has been VIEWed (the read barrier says it's in use).
+    /// 2. It has been VIEWed (the read barrier says it's in use), OR
+    /// 3. It is transitively reachable via LINK from a cell of kind 1 or 2.
     pub fn collect(&mut self) -> usize {
-        // Compute the alive set.
+        // Compute the alive set: everything reachable from roots and viewed cells.
         let mut alive: HashSet<String> = HashSet::new();
-        for root in &self.roots {
-            alive.extend(self.reachable(root));
-        }
-        // Viewed cells stay alive (read barrier).
-        for (name, cell) in &self.cells {
-            if !cell.view_history.is_empty() {
-                alive.insert(name.clone());
+        let mut queue: Vec<&str> = self.roots.iter().map(String::as_str).collect();
+        queue.extend(
+            self.cells
+                .values()
+                .filter(|cell| !cell.view_history.is_empty())
+                .map(|cell| cell.name.as_str()),
+        );
+        while let Some(name) = queue.pop() {
+            if let Some(cell) = self.cells.get(name) {
+                if alive.insert(name.to_string()) {
+                    queue.extend(cell.links.iter().map(String::as_str));
+                }
             }
         }
 
-        // Collect everything not in the alive set.
-        let to_collect: Vec<String> = self
+        // Collect everything not in the alive set, in name order so that the
+        // inverse log is the same on every run.
+        let mut to_collect: Vec<String> = self
             .cells
             .keys()
             .filter(|k| !alive.contains(*k))
             .cloned()
             .collect();
+        to_collect.sort();
 
         for name in &to_collect {
             if let Some(cell) = self.cells.get(name) {
@@ -207,6 +223,9 @@ impl Gc {
                 }
             }
             self.cells.remove(name);
+        }
+        for cell in self.cells.values_mut() {
+            cell.linked_from.retain(|from| alive.contains(from));
         }
 
         if !to_collect.is_empty() {
@@ -233,12 +252,13 @@ impl Gc {
         }
 
         // 2. Run inverses of cells that point INTO target.
-        let dependents: Vec<String> = self
+        let mut dependents: Vec<String> = self
             .cells
             .iter()
             .filter(|(name, cell)| *name != target && cell.links.contains(target))
             .map(|(name, _)| name.clone())
             .collect();
+        dependents.sort();
 
         for dep in &dependents {
             if let Some(cell) = self.cells.get(dep) {
@@ -249,8 +269,13 @@ impl Gc {
             }
         }
 
-        // 3. Remove the target.
+        // 3. Remove the target, its root mark and every link to or from it.
         self.cells.remove(target);
+        self.roots.remove(target);
+        for cell in self.cells.values_mut() {
+            cell.links.remove(target);
+            cell.linked_from.remove(target);
+        }
         n
     }
 
