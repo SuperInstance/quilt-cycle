@@ -101,8 +101,7 @@ impl Gc {
 
     /// BIND: allocate a cell. If `root` is true, the cell is always reachable.
     pub fn bind(&mut self, name: &str, value: Option<&str>, root: bool) -> &mut Cell {
-        self.cells
-            .insert(name.to_string(), Cell::new(name, value));
+        self.cells.insert(name.to_string(), Cell::new(name, value));
         if root {
             self.roots.insert(name.to_string());
         }
@@ -119,7 +118,11 @@ impl Gc {
             self.bind(b, None, false);
         }
         self.cells.get_mut(a).unwrap().links.insert(b.to_string());
-        self.cells.get_mut(b).unwrap().linked_from.insert(a.to_string());
+        self.cells
+            .get_mut(b)
+            .unwrap()
+            .linked_from
+            .insert(a.to_string());
     }
 
     /// EFFECT: register a named inverse on a cell. The inverse is recorded
@@ -353,7 +356,10 @@ mod tests {
         let collected = gc.collect();
         assert_eq!(collected, 1);
         assert_eq!(gc.inverses_run.len(), 1);
-        assert_eq!(gc.inverses_run[0], ("resource".to_string(), "cleanup".to_string()));
+        assert_eq!(
+            gc.inverses_run[0],
+            ("resource".to_string(), "cleanup".to_string())
+        );
     }
 
     #[test]
@@ -368,8 +374,14 @@ mod tests {
         let n = gc.drop_cell("target");
         // root's inverse runs because it links INTO target
         assert_eq!(n, 2);
-        assert!(gc.inverses_run.iter().any(|(c, i)| c == "target" && i == "cleanup_target"));
-        assert!(gc.inverses_run.iter().any(|(c, i)| c == "root" && i == "cleanup_root"));
+        assert!(gc
+            .inverses_run
+            .iter()
+            .any(|(c, i)| c == "target" && i == "cleanup_target"));
+        assert!(gc
+            .inverses_run
+            .iter()
+            .any(|(c, i)| c == "root" && i == "cleanup_root"));
         assert_eq!(gc.live_count(), 1);
     }
 
