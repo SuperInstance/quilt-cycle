@@ -9,7 +9,7 @@ the 5 opcodes materialize as the garbage collection boundary.
 |--------|---------|
 | BIND   | Allocates a cell |
 | LINK   | Updates the reachability graph |
-| EFFECT | Runs its inverse on collect |
+| EFFECT | Logs the name of its inverse on collect |
 | VIEW   | Is a read barrier |
 | TICK   | Triggers the collector |
 
@@ -33,6 +33,11 @@ gc.link("root_cell", "child");
 let collected = gc.tick();
 assert_eq!(collected, 1); // orphan collected
 ```
+
+## What to know
+
+- An inverse is only a name. Collection writes it to `inverses_run`; you run it.
+- A viewed cell, and everything it links to, stays until you clear its `view_history`.
 
 ## License
 
